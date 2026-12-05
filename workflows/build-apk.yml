@@ -1,0 +1,76 @@
+name: Build APK Portal SMKN 1 Gondang
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-apk:
+    name: Build Signed Release & Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Prepare Release Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KS_PATH="${{ runner.temp }}/portal-release.jks"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KS_PATH"
+            echo "KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=${KEY_ALIAS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${KEY_PASSWORD}" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v               -keystore "$KS_PATH"               -storetype PKCS12               -keyalg RSA               -keysize 2048               -validity 10000               -alias portal_release               -storepass smkn1gondang               -keypass smkn1gondang               -dname "CN=SMK Negeri 1 Gondang, OU=Portal Belajar, O=SMKN 1 Gondang, L=Sragen, ST=Jawa Tengah, C=ID"
+            echo "KEYSTORE_PASSWORD=smkn1gondang" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=portal_release" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=smkn1gondang" >> "$GITHUB_ENV"
+          fi
+          echo "KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+
+      - name: Build Debug & Signed Release APK
+        run: gradle assembleDebug assembleRelease --no-daemon --stacktrace
+
+      - name: Package & Verify Output APKs
+        run: |
+          mkdir -p dist-apk
+          cp app/build/outputs/apk/release/app-release.apk dist-apk/Portal-SMKN1Gondang-Release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist-apk/Portal-SMKN1Gondang-Debug.apk
+          ls -lh dist-apk/
+
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Portal-SMKN1Gondang-Release-APK
+          path: dist-apk/Portal-SMKN1Gondang-Release.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Portal-SMKN1Gondang-Debug-APK
+          path: dist-apk/Portal-SMKN1Gondang-Debug.apk
+          if-no-files-found: error
+          retention-days: 30
